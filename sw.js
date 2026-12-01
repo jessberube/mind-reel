@@ -1,5 +1,5 @@
 // Offline support. Bump VERSION when shipping changes to the app shell.
-const VERSION = 'ic-v30-jb8';
+const VERSION = 'ic-v30-jb9';
 const FONTS = ['fonts.css', 'calistoga-latin-400.woff2', 'calistoga-latin-ext-400.woff2',
   ...[400, 500, 600, 700].flatMap(w => [`poppins-latin-${w}.woff2`, `poppins-latin-ext-${w}.woff2`])].map(f => 'fonts/' + f);
 const SHELL = ['./', 'index.html', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'icon-512.png', 'apple-touch-icon.png', ...FONTS];
@@ -22,10 +22,11 @@ self.addEventListener('fetch', e => {
   // The app only ever loads its own files.
   if (new URL(req.url).origin !== location.origin) return;
 
-  // Pages: network first so updates show up, cache when offline.
+  // Pages: network first so updates show up, cache when offline. 'no-cache' makes the phone
+  // check with the server every time, instead of reusing its own copy for up to 10 minutes.
   if (req.mode === 'navigate') {
     e.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-cache' })
         .then(res => { if (res.ok) { const copy = res.clone(); caches.open(VERSION).then(c => c.put('index.html', copy)); } return res; })
         .catch(() => caches.match('index.html'))
     );
