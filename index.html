@@ -619,6 +619,7 @@
           <label class="check"><input id="shuffle" type="checkbox"> Shuffle each time through</label>
           <label class="check"><input id="xfade" type="checkbox"> Blend from one picture to the next</label>
           <label class="check"><input id="caps" type="checkbox"> Show my captions</label>
+          <label class="check"><input id="drum" type="checkbox"> Drum beat with each picture</label>
           <label class="check"><input id="chime" type="checkbox"> Gentle chime when time is up</label>
           <label class="check"><input id="fs" type="checkbox"> Fill the whole screen</label>
           <label class="check"><input id="fast" type="checkbox"> Unlock speeds over 3 per second</label>
@@ -895,7 +896,7 @@
   let items = [];
   const urls = new Map();
   const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const DEFAULTS = { speed: reduceMotion ? 1000 : 500, dur: 3, shuffle: false, xfade: true, cards: 'colourful', cardBg: 'slate', cardFg: 'cream', caps: false, chime: true, fs: false, fast: false, pace: 1000, tdur: 2, vol: 50, mode: 'cycle' };
+  const DEFAULTS = { speed: reduceMotion ? 1000 : 500, dur: 3, shuffle: false, xfade: true, cards: 'colourful', cardBg: 'slate', cardFg: 'cream', caps: false, drum: false, chime: true, fs: false, fast: false, pace: 1000, tdur: 2, vol: 50, mode: 'cycle' };
   const settings = Object.assign({}, DEFAULTS, ls.get('ic-settings', {}));
   // Shuffle used to be on by default and every install saved that. Images now play in list order
   // unless shuffle is chosen, so switch it off once for existing installs.
@@ -1525,7 +1526,7 @@
       $(k).value = settings[k];
       $(k).oninput = e => { settings[k] = +e.target.value; upd(); };
     }
-    for (const k of ['shuffle', 'xfade', 'caps', 'chime', 'fs']) {
+    for (const k of ['shuffle', 'xfade', 'caps', 'drum', 'chime', 'fs']) {
       $(k).checked = settings[k];
       $(k).onchange = e => { settings[k] = e.target.checked; upd(); };
     }
@@ -1683,6 +1684,22 @@
       g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime((soft ? 0.05 : 0.12) * v, t + 0.005);
       g.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
       o.connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.1);
+    } catch {}
+  }
+  // A soft, low drum tap, one per picture: a gentle pitch drop with a rounded start and no click,
+  // so it reads as a heartbeat-like thump rather than a sharp hit. It fades in under 90 ms so
+  // beats stay separate even at 10 pictures per second. The first picture of each round is a touch fuller.
+  function drum(accent) {
+    const ctx = actx; if (!ctx) return;
+    try {
+      const t = ctx.currentTime, o = ctx.createOscillator(), g = ctx.createGain(), f = ctx.createBiquadFilter();
+      o.type = 'sine';
+      o.frequency.setValueAtTime(accent ? 105 : 95, t);
+      o.frequency.exponentialRampToValueAtTime(65, t + 0.07);
+      f.type = 'lowpass'; f.frequency.value = 400;
+      g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(accent ? 0.32 : 0.24, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.001, t + 0.085);
+      o.connect(f).connect(g).connect(ctx.destination); o.start(t); o.stop(t + 0.09);
     } catch {}
   }
   function chime() {
@@ -1898,6 +1915,7 @@
       c.caption ? `${pos + 1} of ${n}` : '',
       vis ? it.text || '' : 'Imagine');
     if (c.tick) tick(vis);
+    if (c.drum && vis) drum(pos === 0);
     S.k++;
   }
   const activeMs = now => now - S.t0 - S.pausedMs - (S.paused ? now - S.pausedAt : 0);
@@ -1920,7 +1938,7 @@
   async function runSession(cfg, level) {
     if (items.length < 2 || !acknowledged()) return;
     const run = ++S.run;
-    audio(!!(cfg.tick || cfg.free));
+    audio(!!(cfg.tick || cfg.free || cfg.drum));
     const ready = buildNodes(); // prepared while the countdown runs
     S.cfg = cfg; S.level = level || null;
     // 120 ms crossfade, shortened at fast speeds so each fade finishes before the next image.
@@ -1967,7 +1985,7 @@
 
   function startCycle() {
     clampSpeeds();
-    runSession({ interval: settings.speed, minutes: settings.dur, visible: () => true, shuffle: settings.shuffle, tick: false, labels: settings.caps });
+    runSession({ interval: settings.speed, minutes: settings.dur, visible: () => true, shuffle: settings.shuffle, tick: false, drum: settings.drum, labels: settings.caps });
   }
   function startTraining(L) {
     clampSpeeds();
