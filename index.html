@@ -454,6 +454,9 @@
   .primary { background: #2C414D; color: #F5F4EE; border-color: #2C414D; box-shadow: none; }
   .primary:hover { background: #1F2F38; border-color: #1F2F38; box-shadow: none; }
   .start .primary { background: #E9F056; color: #1F2F38; border-color: #2C414D; }
+  .speedpick { display: flex; gap: 6px; margin: -6px 0 18px; }
+  .speedpick button { flex: 1 1 0; min-width: 0; padding: 6px 0; min-height: 40px; justify-content: center; font-size: 0.9rem; }
+  .speedpick button[aria-pressed="true"] { background: #2C414D; color: #F5F4EE; border-color: #2C414D; }
   .start .primary:hover { background: #E9F056; border-color: #1F2F38; box-shadow: 0 6px 18px rgba(44, 65, 77, 0.18); }
   .tabs { background: #E8DDC8; border-color: transparent; }
   .tabs button:hover { background: rgba(44, 65, 77, 0.06); }
@@ -610,6 +613,7 @@
             <span>Speed <output id="speedOut"></output></span>
             <input id="speed" type="range" min="0.5" max="3" step="0.25">
           </label>
+          <div id="speedPick" class="speedpick" role="group" aria-label="Pick a speed, in pictures per second"></div>
           <label class="field">
             <span>Length <output id="durOut"></output></span>
             <input id="dur" type="range" min="1" max="15" step="1">
@@ -1500,6 +1504,14 @@
 
   // ---------- Settings UI ----------
   const rateOf = ms => Math.round(1000 / ms * 4) / 4;
+  async function askFast() {
+    const ok = await ask('Unlock faster speeds?',
+      'This allows up to 10 pictures per second. Anything over 3 per second flashes faster than the safe limit for people with photosensitive epilepsy, and it can cause seizures. Turn this on only if flashing light doesn’t affect you. Stop right away if you feel unwell.',
+      [['', 'Not now'], ['yes', 'Yes, unlock', true]]);
+    settings.fast = ok === 'yes';
+    ls.set('ic-settings', settings);
+    return settings.fast;
+  }
   function bindSettings() {
     clampSpeeds();
     const L = limits();
@@ -1511,6 +1523,7 @@
       $('tdurOut').textContent = `${settings.tdur} min`;
       $('volOut').textContent = settings.vol ? `${settings.vol}%` : 'Off';
       const fast = rateOf(settings.speed) > SAFE_RATE;
+      for (const b of $('speedPick').children) b.setAttribute('aria-pressed', +b.dataset.rate === rateOf(settings.speed));
       $('speedWarn').classList.toggle('hot', fast || reduceMotion);
       $('speedWarn').textContent = reduceMotion
         ? 'Reduce Motion is turned on for this device, so the top speed is 1 picture per second.'
@@ -1521,6 +1534,19 @@
     $('speed').max = L.rate;
     $('speed').value = rateOf(settings.speed);
     $('speed').oninput = e => { settings.speed = Math.round(1000 / +e.target.value); upd(); };
+    // Tap-to-pick speeds. Anything over the current limit asks to unlock fast speeds first.
+    $('speedPick').replaceChildren(...[1, 2, 3, 5, 7, 10].map(r => {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = r; b.dataset.rate = r;
+      b.setAttribute('aria-label', `${r} per second`);
+      b.disabled = reduceMotion && r > 1;
+      b.onclick = async () => {
+        if (r > limits().rate && !(await askFast())) return;
+        settings.speed = Math.round(1000 / r);
+        ls.set('ic-settings', settings); bindSettings();
+      };
+      return b;
+    }));
     $('pace').min = L.pace;
     for (const k of ['dur', 'pace', 'tdur', 'vol']) {
       $(k).value = settings[k];
@@ -1547,10 +1573,7 @@
     $('fast').onchange = async e => {
       if (e.target.checked) {
         e.target.checked = false;
-        const ok = await ask('Unlock faster speeds?',
-          'This allows up to 10 pictures per second. Anything over 3 per second flashes faster than the safe limit for people with photosensitive epilepsy, and it can cause seizures. Turn this on only if flashing light doesn’t affect you. Stop right away if you feel unwell.',
-          [['', 'Not now'], ['yes', 'Yes, unlock', true]]);
-        settings.fast = ok === 'yes';
+        await askFast();
       } else settings.fast = false;
       bindSettings();
     };
