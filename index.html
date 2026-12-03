@@ -2071,6 +2071,7 @@
     $('countdown').textContent = '';
     $('quiz').style.display = 'none';
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    setTimeout(applyUpdate, 400); // a new version may have arrived during the session
   }
   function togglePause() {
     if (!S.running || S.counting) return;
@@ -2199,8 +2200,39 @@
     render();
     if (items.length) keepStorage();
   })();
+  // ---------- Updates ----------
+  // A home-screen app often resumes instead of restarting, so it would never look for a new
+  // version. Check each time the app comes back on screen. When a new version is ready, reload,
+  // but never during a session, with a dialog open, or while something is being typed.
+  let updateReady = false;
+  function busy() {
+    if ($('session').classList.contains('on') || document.querySelector('dialog[open]')) return true;
+    const a = document.activeElement;
+    return !!(a && /^(INPUT|TEXTAREA)$/.test(a.tagName) && a.type !== 'checkbox' && a.type !== 'range' && a.value);
+  }
+  function applyUpdate() {
+    if (updateReady && document.visibilityState === 'visible' && !busy()) location.reload();
+  }
   if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-    addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+    const hadController = !!navigator.serviceWorker.controller; // false on the very first visit
+    // Tell the new version this page can update itself, so it doesn't force a reload.
+    navigator.serviceWorker.addEventListener('message', e => {
+      if (e.data === 'mind-reel-update-check' && e.ports[0]) e.ports[0].postMessage('ok');
+    });
+    navigator.serviceWorker.startMessages();
+    navigator.serviceWorker.addEventListener('controllerchange', () => {
+      if (!hadController) return;
+      updateReady = true; applyUpdate();
+    });
+    addEventListener('load', () => {
+      navigator.serviceWorker.register('sw.js').then(reg => {
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState !== 'visible') return;
+          applyUpdate();
+          reg.update().catch(() => {});
+        });
+      }).catch(() => {});
+    });
   }
 })();
 </script>
